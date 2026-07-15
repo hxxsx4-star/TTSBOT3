@@ -197,19 +197,38 @@ async def join(interaction: discord.Interaction) -> None:
             return
 
         channel = user.voice.channel
+
+        # 봇이 해당 음성 채널에 들어갈 권한이 있는지 먼저 확인.
+        perms = channel.permissions_for(guild.me)
+        if not perms.connect or not perms.speak:
+            await interaction.response.send_message(
+                f"❌ **{channel.name}** 채널에 대한 권한이 부족합니다. "
+                "봇에게 `연결(Connect)`과 `말하기(Speak)` 권한을 부여해 주세요.",
+                ephemeral=True,
+            )
+            return
+
         await interaction.response.defer(ephemeral=True)
         try:
-            await channel.connect()
-        except discord.ClientException:
-            # 이미 연결된 상태 등 예외 처리.
             existing = guild.voice_client
-            if existing:
+            if existing and existing.is_connected():
                 await existing.move_to(channel)
             else:
-                await interaction.followup.send(
-                    "음성 채널 연결에 실패했습니다.", ephemeral=True
-                )
-                return
+                await channel.connect(timeout=15.0, reconnect=True)
+        except asyncio.TimeoutError:
+            await interaction.followup.send(
+                "❌ 음성 서버 연결이 시간 초과되었습니다. 잠시 후 다시 시도해 주세요.",
+                ephemeral=True,
+            )
+            return
+        except Exception as exc:  # noqa: BLE001
+            log.exception("음성 채널 연결 실패: guild=%s channel=%s", guild.id, channel.id)
+            await interaction.followup.send(
+                f"❌ 음성 채널 연결에 실패했습니다: `{type(exc).__name__}: {exc}`\n"
+                "서버 로그를 확인해 주세요. (PyNaCl/FFmpeg/opus 설치 여부, 봇 권한 등)",
+                ephemeral=True,
+            )
+            return
 
         session.voice_channel_id = channel.id
         session.text_channel_id = interaction.channel_id
@@ -324,11 +343,35 @@ async def on_voice_state_update(
             log.info("봇이 음성 채널에서 분리되어 잠금을 해제했습니다: guild=%s", guild.id)
 
 
+def _startup_checks() -> None:
+    """실행 전 자주 빠뜨리는 의존성을 점검해 로그로 안내한다."""
+    try:
+        import nacl  # noqa: F401
+    except ImportError:
+        log.warning(
+            "PyNaCl 이 설치되어 있지 않습니다. 음성 채널 접속이 실패합니다. "
+            "'pip install -r requirements.txt' 를 실행해 주세요."
+        )
+    import shutil
+
+    if shutil.which("ffmpeg") is None:
+        log.warning(
+            "시스템 PATH 에서 ffmpeg 를 찾을 수 없습니다. TTS 재생이 되지 않습니다. "
+            "'sudo apt install ffmpeg' 로 설치해 주세요."
+        )
+    if not GUILD_ID:
+        log.warning(
+            "GUILD_ID 가 설정되지 않았습니다. 슬래시 명령어가 전역 등록되어 "
+            "반영에 최대 1시간이 걸릴 수 있습니다. 테스트 중이라면 .env 에 GUILD_ID 를 넣으세요."
+        )
+
+
 def main() -> None:
     if not TOKEN:
         raise SystemExit(
             "환경 변수 DISCORD_TOKEN 이 설정되지 않았습니다. .env 파일을 확인해 주세요."
         )
+    _startup_checks()
     bot.run(TOKEN)
 
 

@@ -1,0 +1,18 @@
+[Unit]
+Description=Discord TTS Bot (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 아래 경로/사용자를 실제 환경에 맞게 수정하세요.
+# %i 에는 systemd 인스턴스 이름(예: ttsbot, ttsbot2, ttsbot3)이 들어갑니다.
+WorkingDirectory=/home/YOUR_USER/%i
+ExecStart=/home/YOUR_USER/%i/.venv/bin/python bot.py
+EnvironmentFile=/home/YOUR_USER/%i/.env
+Restart=always
+RestartSec=5
+User=YOUR_USER
+
+[Install]
+WantedBy=multi-user.target
